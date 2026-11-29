@@ -8,10 +8,6 @@ import java.util.concurrent.TimeUnit;
 /**
  * NIVEL 3 · Semáforos: los coches ESPERAN su turno.
  *
- * >>> TAREA · TODO 3 <<<
- * Completa los TODO 3a a 3g siguiendo el apartado 5 de la guía. Hasta que lo hagas,
- * entran todos los coches a la vez y las comprobaciones salen en ERROR.
- *
  * Dos semáforos, cada uno con un papel distinto:
  *
  *   plazas  = new Semaphore(PLAZAS, true)   semáforo CONTADOR: hay N plazas.
@@ -33,20 +29,22 @@ public class Nivel3Semaforos {
     static class Caja {
         private int recaudado = 0;
         private int pagos = 0;
-        // TODO 3g: la caja la usan todos los hilos: protégela como monitor
-        void cobrar(int euros) { recaudado += euros; pagos++; }
-        int getRecaudado() { return recaudado; }
-        int getPagos() { return pagos; }
+
+        // 3g: la caja la usan todos los hilos: monitor con los tres métodos synchronized
+        synchronized void cobrar(int euros) { recaudado += euros; pagos++; }
+        synchronized int getRecaudado() { return recaudado; }
+        synchronized int getPagos() { return pagos; }
     }
 
     static final int PLAZAS = 3, COCHES = 8, TARIFA = 2;
-    // TODO 3a: crea el semáforo de las plazas: contador, con PLAZAS permisos y JUSTO
-    static Semaphore plazas = null;
-    // TODO 3b: crea el semáforo del cajero: binario (un solo cajero)
-    static Semaphore cajero = null;
 
-    /** Plazas libres ahora mismo (-1 si el semáforo aún no existe). */
-    static int libres() { return plazas == null ? -1 : plazas.availablePermits(); }
+    // 3a: semáforo contador con PLAZAS permisos y JUSTO (true): atiende por orden de llegada
+    static final Semaphore plazas = new Semaphore(PLAZAS, true);
+    // 3b: semáforo binario: un único cajero automático (no existe constructor sin argumentos)
+    static final Semaphore cajero = new Semaphore(1);
+
+    /** Plazas libres ahora mismo. */
+    static int libres() { return plazas.availablePermits(); }
     static final Caja caja = new Caja();
 
     // Solo para COMPROBAR que el semáforo funciona: cuántos hay dentro y el máximo.
@@ -59,25 +57,37 @@ public class Nivel3Semaforos {
     static void aparcar(boolean impaciente) throws InterruptedException {
         if (impaciente) {
             Util.log("llega con prisa: espera como mucho 400 ms");
-            // TODO 3c: intenta coger plaza esperando como MUCHO 400 ms.
-            //          Si no lo consigue: Util.log("se cansa de esperar y se va"); y return;
+            // 3c: espera como MUCHO 400 ms (TIMED_WAITING); si no hay plaza, se va
+            if (!plazas.tryAcquire(400, TimeUnit.MILLISECONDS)) {
+                Util.log("se cansa de esperar y se va");
+                return;
+            }
         } else {
             Util.log("llega a la barrera. Plazas libres: " + libres());
-            // TODO 3d: coge una plaza. Si no hay, el coche tiene que esperar aquí
+            // 3d: los pacientes esperan todo lo que haga falta (WAITING)
+            plazas.acquire();
         }
-        // TODO 3e: desde aquí el coche tiene una plaza y hay que devolverla SIEMPRE,
-        //          aunque salte una excepción. Reorganiza este bloque.
-        contarEntrada();
-        Util.log("ENTRA. Plazas libres: " + libres());
-        Util.dormir(Util.azar(200, 500));                       // aparcado
+        // 3e: desde aquí el coche TIENE plaza. El try empieza justo después de conseguirla
+        //     y el finally la devuelve SIEMPRE, aunque salte una excepción.
+        try {
+            contarEntrada();
+            Util.log("ENTRA. Plazas libres: " + libres());
+            Util.dormir(Util.azar(200, 500));                   // aparcado
 
-        // TODO 3f: solo hay un cajero: un conductor paga cada vez, y el cajero se libera siempre
-        Util.log("paga " + TARIFA + " € en el cajero");
-        Util.dormir(50);
-        caja.cobrar(TARIFA);
+            // 3f: solo hay un cajero: paga un conductor cada vez y el cajero se libera siempre
+            cajero.acquire();
+            try {
+                Util.log("paga " + TARIFA + " € en el cajero");
+                Util.dormir(50);
+                caja.cobrar(TARIFA);
+            } finally {
+                cajero.release();
+            }
 
-        contarSalida();
-        // (TODO 3e) aquí se devuelve la plaza
+            contarSalida();
+        } finally {
+            plazas.release();                                   // devuelve la plaza SIEMPRE
+        }
         Util.log("SALE. Plazas libres: " + libres());
     }
 
